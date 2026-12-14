@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paddle</title>
+<style>
+  body { margin:0; min-height:100dvh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; padding:24px; box-sizing:border-box; font:18px system-ui; text-align:center; background:#0e5a8a; color:#fff; user-select:none; }
+  button { font:600 22px system-ui; padding:18px 34px; border:0; border-radius:999px; background:#ffd23f; color:#222; }
+  #msg { font-size:24px; font-weight:600; }
+  small { opacity:.8; }
+</style>
+</head>
+<body>
+  <div id="msg" role="status">Ready to be a paddle?</div>
+  <button id="go">Connect</button>
+  <button id="recal" hidden>Redo forehand</button>
+  <div id="read"></div>
+  <small>Hold your phone tight. Use a wrist strap if you have one.</small>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script type="module">
+import { createDetector, classify } from './logic.js';
+
+const $ = id => document.getElementById(id);
+const screenId = new URLSearchParams(location.search).get('s');
+const detect = createDetector();
+let conn, ref = null, samples = 0;
+
+const say = t => { $('msg').textContent = t; };
+const send = d => { if (conn?.open) conn.send(d); };
+
+function onMotion(e) {
+  const r = e.rotationRate;
+  if (!r || r.alpha == null) return;
+  samples++;
+  const raw = detect(r.alpha, r.beta, r.gamma, performance.now());
+  if (!raw || !conn?.open) return;
+  if (!ref) {
+    ref = raw.vec;
+    say('You are in! Swing to play.');
+    $('recal').hidden = false;
+    send({ type: 'ready' });
+  } else {
+    const s = classify(raw, ref);
+    send({ type: 'swing', ...s });
+    $('read').textContent = `${s.side > 0 ? 'Forehand' : 'Backhand'} · speed ${Math.round(raw.peak)}°/s · lift ${s.lift.toFixed(2)}`;
+  }
+  navigator.vibrate?.(30);
+}
+
+$('recal').onclick = () => { ref = null; say('Swing one forehand'); };
+
+$('go').onclick = async () => {
+  if (!screenId) return say('Scan the QR code on the big screen.');
+  try {
+    // iOS only shows the permission prompt when this is the first await after a tap.
+    if (typeof DeviceMotionEvent?.requestPermission === 'function' &&
+        await DeviceMotionEvent.requestPermission() !== 'granted')
+      return say('Motion access was blocked. Close this tab, scan again, and tap Allow.');
+  } catch (err) { return say('Motion sensors unavailable: ' + err.message); }
+  $('go').hidden = true;
+  say('Connecting…');
+  navigator.wakeLock?.request('screen').catch(() => {});
+  addEventListener('devicemotion', onMotion);
+  const peer = new Peer();
+  peer.on('error', e => say('Connection failed (' + e.type + '). Reload and try again.'));
+  peer.on('open', () => {
+    conn = peer.connect(screenId, { serialization: 'json' });
+    conn.on('open', () => {
+      say(ref ? 'Swing to play.' : 'Swing one forehand');
+      setTimeout(() => { if (!samples) say('No motion data from this phone.'); }, 2000);
+    });
+    conn.on('data', d => {
+      if (d.type === 'ping') send({ type: 'pong', t: d.t });
+      if (d.type === 'full') say('Two players are already connected.');
+    });
+    conn.on('close', () => say('Disconnected. Scan the QR code again.'));
+  });
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') navigator.wakeLock?.request('screen').catch(() => {});
+});
+</script>
+</body>
+</html>

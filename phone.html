@@ -63,10 +63,16 @@ $('go').onclick = async () => {
   navigator.wakeLock?.request('screen').catch(() => {});
   addEventListener('devicemotion', onMotion);
   const peer = new Peer();
-  peer.on('error', e => say('Connection failed (' + e.type + '). Reload and try again.'));
+  // Without this the phone sits on "Connecting…" forever when the two devices cannot reach each other.
+  let step = 'Step 1: cannot reach the connection server. Check this phone\'s internet.';
+  const stuck = setTimeout(() => say(step), 12000);
+  peer.on('error', e => { clearTimeout(stuck); say('Connection failed (' + e.type + '). Reload the big screen and scan again.'); });
   peer.on('open', () => {
+    step = 'Step 2: cannot reach the big screen. Put phone and computer on the same Wi-Fi, turn off VPN, then scan again.';
+    say('Finding the big screen…');
     conn = peer.connect(screenId, { serialization: 'json' });
     conn.on('open', () => {
+      clearTimeout(stuck);
       say(ref ? 'Swing to play.' : 'Swing one forehand');
       setTimeout(() => { if (!samples) say('No motion data from this phone.'); }, 2000);
     });

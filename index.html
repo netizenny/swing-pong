@@ -4,41 +4,125 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Swing Pong</title>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@700;800;900&display=swap" rel="stylesheet">
 <style>
-  body { margin:0; overflow:hidden; font:16px system-ui; color:#fff; }
+  :root { --blue:#2f8cf0; --pink:#f0468c; --ink:#3a3d46; --red:linear-gradient(90deg,#ff6a4d,#ef2f62); }
+  body { margin:0; overflow:hidden; font:800 16px "M PLUS Rounded 1c", system-ui, sans-serif; color:#fff; }
   canvas { display:block; }
-  .score { position:fixed; top:16px; display:none; background:#0009; border-radius:14px; padding:8px 18px; font:700 26px system-ui; }
-  #banner { position:fixed; top:18%; width:100%; text-align:center; font:800 40px system-ui; text-shadow:0 3px 8px #0009; pointer-events:none; }
-  #debug { position:fixed; bottom:8px; left:12px; font-size:13px; text-shadow:0 1px 3px #000; white-space:pre; }
-  #menu { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:#0a3a5acc; }
-  #card { background:#fff; color:#123; border-radius:24px; padding:28px 40px; text-align:center; max-width:420px; }
-  #card h1 { margin:0 0 8px; }
-  #qr img { width:220px; height:220px; }
-  #card button { font:600 17px system-ui; border:2px solid #0e5a8a; border-radius:999px; padding:10px 20px; margin:4px; background:#fff; color:#0e5a8a; cursor:pointer; }
-  #card button[aria-pressed="true"], #start { background:#0e5a8a !important; color:#fff !important; }
-  #card button:disabled { opacity:.4; cursor:default; }
-  #url { font-size:11px; word-break:break-all; color:#567; }
+  [hidden] { display:none !important; }
+  .layer { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; }
+
+  /* score, top left */
+  #hud { position:fixed; left:18px; top:16px; }
+  .row { display:flex; align-items:center; gap:0; margin-bottom:10px; }
+  .face { width:46px; height:46px; border-radius:50%; border:4px solid #fff; box-sizing:border-box; display:grid; place-items:center; font-size:20px; z-index:1; box-shadow:0 2px 6px #0005; }
+  .bar { min-width:150px; height:30px; margin-left:-10px; padding:0 14px 0 18px; border-radius:0 30px 30px 0; display:flex; align-items:center; justify-content:space-between; gap:12px; box-shadow:0 2px 6px #0004; }
+  .bar small { font-size:13px; }
+  .bar b { font:900 34px/1 "M PLUS Rounded 1c", system-ui; text-shadow:0 2px 0 #0006; }
+
+  #popup { position:fixed; top:27%; width:100%; text-align:center; font-size:34px; -webkit-text-stroke:6px #1b2a44; paint-order:stroke fill; opacity:0; pointer-events:none; }
+  #popup.show { animation:pop 1.1s ease-out; }
+  @keyframes pop { 0%{opacity:0;transform:scale(.5)} 15%{opacity:1;transform:scale(1.12)} 25%{transform:scale(1)} 80%{opacity:1} 100%{opacity:0;transform:translateY(-16px)} }
+  #banner { position:fixed; bottom:9%; left:50%; translate:-50% 0; white-space:nowrap; background:#fff; color:var(--ink); border-radius:99px; padding:10px 30px; font-size:22px; box-shadow:0 6px 18px #0004; }
+  #server { position:fixed; translate:-50% -50%; background:var(--blue); border:3px solid #fff; border-radius:99px; padding:2px 16px; font-size:15px; }
+  #divider { position:fixed; top:0; bottom:0; left:calc(50% - 3px); width:6px; background:#fff; }
+  #debug { position:fixed; bottom:8px; left:12px; font-size:12px; text-shadow:0 1px 3px #000; white-space:pre; }
+
+  /* between points */
+  #board { flex-direction:column; pointer-events:none; }
+  #boardTitle { background:#3a3d46e0; border-radius:99px; padding:4px 34px; font-size:22px; }
+  .big { display:flex; align-items:center; gap:14px; font:900 92px/1.2 "M PLUS Rounded 1c", system-ui; -webkit-text-stroke:10px #fff; paint-order:stroke fill; }
+  .big span:nth-child(1){color:var(--blue)} .big span:nth-child(2){color:var(--ink); font-size:50px} .big span:nth-child(3){color:var(--pink)}
+  #again { background:#fff; color:var(--ink); border-radius:99px; padding:6px 24px; }
+
+  /* versus splash */
+  #vs { background:linear-gradient(105deg,#1f6fd1e6 0 49.4%,#fff 49.4% 50.6%,#d92f74e6 50.6%); }
+  .side { flex:1; text-align:center; font-size:clamp(30px,6vw,70px); animation:slide .5s ease-out; }
+  .side:last-child { animation-name:slideR; }
+  .side small { display:block; font-size:.34em; opacity:.85; }
+  #vs em { position:absolute; font:900 clamp(60px,11vw,150px) "M PLUS Rounded 1c"; -webkit-text-stroke:14px #6b3fd1; paint-order:stroke fill; animation:pop2 .6s .2s both; }
+  @keyframes slide { from{transform:translateX(-60vw)} } @keyframes slideR { from{transform:translateX(60vw)} } @keyframes pop2 { from{transform:scale(3);opacity:0} }
+
+  /* match settings */
+  #menu { background:#0b3a5e55; }
+  #card { width:min(780px,94vw); max-height:94vh; overflow:auto; background:#f4f5f2f2; color:var(--ink); border-radius:26px; padding:16px 26px 22px; box-shadow:0 18px 50px #0006; }
+  h1 { margin:0 0 10px; text-align:center; font-size:30px; border-bottom:3px solid #d8dbd6; padding-bottom:8px; }
+  .cols { display:flex; gap:24px; flex-wrap:wrap; justify-content:center; }
+  .join { width:210px; text-align:center; }
+  #qr img { width:200px; height:200px; border-radius:12px; }
+  #status { font-size:14px; min-height:2.6em; margin:4px 0 0; }
+  #url { font:400 9px system-ui; word-break:break-all; color:#888; }
+  .settings { flex:1; min-width:320px; }
+  .versus { display:flex; justify-content:space-around; align-items:center; margin:4px 0 14px; text-align:center; }
+  .versus .face { width:58px; height:58px; color:#fff; margin:auto; }
+  .versus u { display:block; height:4px; width:90px; margin-top:6px; text-decoration:none; }
+  .versus i { font:900 30px "M PLUS Rounded 1c"; color:#b9bcc2; }
+  .opt { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:2px solid #e3e5e0; }
+  .opt > span { width:105px; font-size:14px; }
+  .pills { flex:1; display:flex; background:#dfe1dc; border-radius:99px; }
+  button { font:800 14px "M PLUS Rounded 1c", system-ui; border:0; border-radius:99px; cursor:pointer; color:var(--ink); background:none; padding:8px 6px; }
+  .pills button { flex:1; }
+  button[aria-pressed="true"] { background:var(--red); color:#fff; box-shadow:0 2px 8px #ef2f6266; }
+  button:focus-visible { outline:3px solid var(--blue); outline-offset:2px; }
+  .go { display:flex; justify-content:center; gap:12px; margin-top:16px; }
+  #start { min-width:160px; font-size:19px; background:#fff; box-shadow:0 3px 10px #0003; }
+  #start:enabled:hover { background:var(--red); color:#fff; }
+  #start:disabled { opacity:.4; cursor:default; }
+  #keys { border:2px solid #c9ccc6; }
+  .help { font-size:11px; color:#777; text-align:center; margin:12px 0 0; }
 </style>
 </head>
 <body>
-  <div class="score" id="s0" style="left:16px"></div>
-  <div class="score" id="s1" style="right:16px"></div>
-  <div id="banner" role="status"></div>
+  <div id="hud" hidden>
+    <div class="row"><div class="face" style="background:var(--blue)">S</div><div class="bar" style="background:var(--blue)"><small id="who0">Sunny</small><b id="n0">0</b></div></div>
+    <div class="row"><div class="face" style="background:var(--pink)">C</div><div class="bar" style="background:var(--pink)"><small id="who1">Coral</small><b id="n1">0</b></div></div>
+  </div>
+  <div id="divider" hidden></div>
+  <div id="server" hidden>Server</div>
+  <div id="popup" role="status"></div>
+  <div id="banner" hidden></div>
   <div id="debug"></div>
-  <div id="menu">
+
+  <div id="board" class="layer" hidden>
+    <div id="boardTitle"></div>
+    <div class="big"><span id="b0">0</span><span>–</span><span id="b1">0</span></div>
+    <div id="again" hidden>Swing to play again</div>
+  </div>
+
+  <div id="vs" class="layer" hidden>
+    <div class="side">Sunny<small>Island Rookie</small></div>
+    <em>VS</em>
+    <div class="side"><span id="vsB">Coral</span><small>Beach Challenger</small></div>
+  </div>
+
+  <div id="menu" class="layer">
     <div id="card">
-      <h1>Swing Pong</h1>
-      <p>Scan with your phone. A second phone gives split screen.</p>
-      <div id="qr">Loading…</div>
-      <div id="url"></div>
-      <p id="players">No phone connected yet</p>
-      <p>Play to
-        <button data-t="6" aria-pressed="true">6</button>
-        <button data-t="11" aria-pressed="false">11</button>
-      </p>
-      <button id="start" disabled>Start</button>
-      <button id="keys">Try with keyboard</button>
-      <p><small>Keys: player 1 F / D, player 2 J / K (forehand / backhand)</small></p>
+      <h1>🏓 Match Settings</h1>
+      <div class="cols">
+        <div class="join">
+          <div id="qr">Loading…</div>
+          <p id="status" role="status">Scan with your phone</p>
+          <div id="url"></div>
+        </div>
+        <div class="settings">
+          <div class="versus">
+            <div><div class="face" style="background:var(--blue)">S</div>Sunny<u style="background:var(--blue)"></u></div>
+            <i>VS</i>
+            <div><div class="face" style="background:var(--pink)">C</div><span id="rival">CPU</span><u style="background:var(--pink)"></u></div>
+          </div>
+          <div class="opt" id="strength"><span>CPU Strength</span><div class="pills">
+            <button data-cpu="normal" aria-pressed="true">Normal</button>
+            <button data-cpu="strong" aria-pressed="false">Strong</button>
+            <button data-cpu="powerhouse" aria-pressed="false">Powerhouse</button>
+          </div></div>
+          <div class="opt"><span>Points</span><div class="pills">
+            <button data-t="6" aria-pressed="true">6 Points</button>
+            <button data-t="11" aria-pressed="false">11 Points</button>
+          </div></div>
+          <div class="go"><button id="start" disabled>OK</button><button id="keys">Try with keyboard</button></div>
+          <p class="help">Keyboard: F forehand, D backhand. Hold W topspin, S slice, A / G curve.<br>Player 2: J, K, I, M, H / L.</p>
+        </div>
+      </div>
     </div>
   </div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>

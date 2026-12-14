@@ -4,51 +4,83 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Paddle</title>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@700;800;900&display=swap" rel="stylesheet">
 <style>
-  body { margin:0; min-height:100dvh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; padding:24px; box-sizing:border-box; font:18px system-ui; text-align:center; background:#0e5a8a; color:#fff; user-select:none; }
-  button { font:600 22px system-ui; padding:18px 34px; border:0; border-radius:999px; background:#ffd23f; color:#222; }
-  #msg { font-size:24px; font-weight:600; }
-  small { opacity:.8; }
+  body { margin:0; min-height:100dvh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; padding:24px; box-sizing:border-box; font:800 17px "M PLUS Rounded 1c", system-ui; text-align:center; background:linear-gradient(#3f9bea,#a9defc 55%,#62b83f 55%,#4a9a2e); color:#fff; user-select:none; }
+  .paddle { width:150px; height:150px; border-radius:50%; background:#22c9bd; border:10px solid #23262e; position:relative; margin-bottom:44px; box-shadow:0 12px 24px #0004; }
+  .paddle::after { content:""; position:absolute; left:50%; top:100%; translate:-50% 4px; width:34px; height:54px; border-radius:0 0 14px 14px; background:#c58a4c; }
+  .paddle.flash { animation:flash .3s; }
+  @keyframes flash { 50% { transform:scale(1.18) rotate(-14deg); } }
+  .card { background:#fff; color:#3a3d46; border-radius:22px; padding:16px 22px; width:100%; max-width:340px; box-shadow:0 8px 20px #0003; }
+  #msg { font-size:21px; }
+  #read { font-size:15px; color:#ef2f62; min-height:1.3em; margin-top:6px; }
+  button { font:900 20px "M PLUS Rounded 1c", system-ui; padding:15px 34px; border:0; border-radius:99px; background:linear-gradient(90deg,#ff6a4d,#ef2f62); color:#fff; box-shadow:0 4px 12px #0004; }
+  small { text-shadow:0 1px 3px #0008; }
 </style>
 </head>
 <body>
-  <div id="msg" role="status">Ready to be a paddle?</div>
+  <div class="paddle" id="paddle" aria-hidden="true"></div>
+  <div class="card">
+    <div id="msg" role="status">Ready to be a paddle?</div>
+    <div id="read"></div>
+  </div>
   <button id="go">Connect</button>
-  <button id="recal" hidden>Redo forehand</button>
-  <div id="read"></div>
-  <small>Hold your phone tight. Use a wrist strap if you have one.</small>
+  <button id="recal" hidden>Redo practice swings</button>
+  <small>Hold your phone tight. Use a wrist strap if you have one.<br>Brush up for topspin, chop down for slice, twist your wrist to curve.</small>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script type="module">
-import { createDetector, classify } from './logic.js';
+import { createDetector, makeRef, classify } from './logic.js';
 
 const $ = id => document.getElementById(id);
 const screenId = new URLSearchParams(location.search).get('s');
 const detect = createDetector();
-let conn, ref = null, samples = 0;
+let conn, ref = null, forehand = null, quietUntil = 0, samples = 0;
 
 const say = t => { $('msg').textContent = t; };
 const send = d => { if (conn?.open) conn.send(d); };
+const flash = () => {
+  navigator.vibrate?.(30);
+  $('paddle').classList.remove('flash');
+  void $('paddle').offsetWidth;
+  $('paddle').classList.add('flash');
+};
+function calibrate() {
+  ref = forehand = null;
+  quietUntil = performance.now() + 500;
+  $('read').textContent = '';
+  say('1 of 2: swing a FOREHAND');
+}
 
 function onMotion(e) {
   const r = e.rotationRate;
   if (!r || r.alpha == null) return;
   samples++;
-  const raw = detect(r.alpha, r.beta, r.gamma, performance.now());
-  if (!raw || !conn?.open) return;
-  if (!ref) {
-    ref = raw.vec;
+  const t = performance.now();
+  const raw = detect(r.alpha, r.beta, r.gamma, t);
+  if (!raw || !conn?.open || t < quietUntil) return;
+  if (!forehand) {
+    forehand = raw.vec;
+    quietUntil = t + 1000;           // ignore the hand coming back
+    say('2 of 2: brush UPWARD, low to high');
+  } else if (!ref) {
+    ref = makeRef(forehand, raw.vec);
+    quietUntil = t + 1000;
+    if (!ref) return say('Too much like your forehand. Swing straight UP.');
     say('You are in! Swing to play.');
     $('recal').hidden = false;
     send({ type: 'ready' });
   } else {
     const s = classify(raw, ref);
     send({ type: 'swing', ...s });
-    $('read').textContent = `${s.side > 0 ? 'Forehand' : 'Backhand'} · speed ${Math.round(raw.peak)}°/s · lift ${s.lift.toFixed(2)}`;
+    $('read').textContent = [s.side > 0 ? 'Forehand' : 'Backhand',
+      s.top > 0.4 ? 'Topspin' : s.top < -0.4 ? 'Slice' : '',
+      s.curve > 0.4 ? 'Curve right' : s.curve < -0.4 ? 'Curve left' : '',
+      `${Math.round(raw.peak)}°/s`].filter(Boolean).join(' · ');
   }
-  navigator.vibrate?.(30);
+  flash();
 }
 
-$('recal').onclick = () => { ref = null; say('Swing one forehand'); };
+$('recal').onclick = calibrate;
 
 $('go').onclick = async () => {
   if (!screenId) return say('Scan the QR code on the big screen.');
@@ -73,7 +105,7 @@ $('go').onclick = async () => {
     conn = peer.connect(screenId, { serialization: 'json' });
     conn.on('open', () => {
       clearTimeout(stuck);
-      say(ref ? 'Swing to play.' : 'Swing one forehand');
+      calibrate();
       setTimeout(() => { if (!samples) say('No motion data from this phone.'); }, 2000);
     });
     conn.on('data', d => {

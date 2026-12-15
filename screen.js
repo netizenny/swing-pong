@@ -221,19 +221,19 @@ const spinName = s => [s.side > 0 ? 'Forehand' : 'Backhand',
   s.top > 0.4 ? 'Topspin' : s.top < -0.4 ? 'Slice' : '',
   Math.abs(s.curve) > 0.4 ? 'Curve' : ''].filter(Boolean).join(' · ');
 
-function setShot(p, swing, from, offset) {
+function setShot(p, swing, from, offset, animate = true) {
   const shot = makeShot(p, from, swing, offset);
   const color = Math.abs(shot.curve) > 0.4 ? '#b77bff' : shot.top > 0.4 ? '#ff9a2b' : shot.top < -0.4 ? '#3fd2ff' : '#ffffff';
   ballTrail.color(color);
-  players[p].hit(swing.side, swing.top, now());
+  if (animate) players[p].hit(swing.side, swing.top, now());
   if (human(p)) popup((Math.abs(offset) < 0.06 && phase === 'rally' ? 'Perfect! ' : '') + spinName(swing), color);
   return shot;
 }
 
-function hit(p, from, swing, offset) {
-  const shot = setShot(p, swing, from, offset);
+function hit(p, from, swing, offset, animate) {
+  const shot = setShot(p, swing, from, offset, animate);
   const risk = CPU[level].miss + 0.25 * shot.speed * shot.speed + 0.12 * Math.abs(shot.curve) + 0.08 * Math.abs(shot.top);
-  rally = { shot, t0: now(), hitter: p, from, offset, bounced: false, botMiss: Math.random() < risk * (level === 'powerhouse' ? 0.5 : 1) };
+  rally = { shot, t0: now(), hitter: p, from, offset, bounced: false, botMiss: Math.random() < risk * (level === 'powerhouse' ? 0.5 : 1), plan: botSwing(), swung: false };
   banner('');
   tone(720 + 500 * swing.speed, 0.07, 0.35, 'triangle');
   setPhase('rally');
@@ -292,7 +292,9 @@ function update(t) {
     ball.position.set(b.x, Math.max(0.05, b.y), b.z);
     ballTrail.push(ball.position);
     if (!rally.bounced && age >= shot.t1) { rally.bounced = true; tone(300, 0.05, 0.3); }
-    if (!human(other) && !rally.botMiss && age >= shot.T) onSwing(other, botSwing(), rally.t0 + shot.T);
+    const cpu = !human(other) && !rally.botMiss;
+    if (cpu && !rally.swung && age >= shot.T - 0.05) { rally.swung = true; players[other].hit(rally.plan.side, rally.plan.top, t); }
+    if (cpu && age >= shot.T) hit(other, ballAt(shot, age), rally.plan, 0, false);
     else if (age > shot.T + WINDOW + 0.15) point(hitter, Math.abs(shot.curve) > 0.4 ? 'Nice curve!' : shot.speed > 0.7 ? 'Smash!' : 'Point!');
   } else {
     ballTrail.push(null);
@@ -304,9 +306,11 @@ function update(t) {
     let goal = -0.6 * d, ready = null;
     if (match && incoming(p)) {
       const local = (rally.shot.to.x - pl.root.position.x) * d;
-      goal = rally.shot.to.x - 0.42 * d;
+      // the CPU knows its stroke in advance; a person could use either, so stand between them
+      const reach = human(p) ? 0.27 : rally.plan.side > 0 ? 0.48 : 0.05;
+      goal = rally.shot.to.x - reach * d;
       const left = rally.t0 + rally.shot.T - t;
-      if (left < 0.55) ready = { side: local > 0.05 ? 1 : -1, amount: Math.min(1, (0.55 - left) / 0.35) };
+      if (left < 0.55) ready = { side: human(p) ? (local > 0.05 ? 1 : -1) : rally.plan.side, amount: Math.min(1, (0.55 - left) / 0.35) };
     }
     const step = Math.max(-0.035, Math.min(0.035, (goal - pl.root.position.x) * 0.12));
     pl.root.position.x += step;

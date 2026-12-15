@@ -119,7 +119,7 @@ export function makePlayer(look) {
 
   return {
     root,
-    hit(side, top, now) { swing = { at: now, side, top, from: current }; },
+    hit(side, top, now) { swing = { at: now - 0.07, side, top, from: current }; },
     tip(target) { return paddle.localToWorld(target.set(0, 0.32, 0)); },
     swinging: now => swing && now - swing.at < 0.4,
     fade(opacity) {
